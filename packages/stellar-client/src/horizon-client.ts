@@ -1,6 +1,6 @@
-import { Server, Horizon, CallBuilder } from '@stellar/stellar-sdk';
+import { Horizon } from '@stellar/stellar-sdk';
 import { getNetworkConfig, StellarNetworkConfig } from './config';
-import { Network, EventType, IndexedEventData, StellarAccountSchema, StellarTransactionHashSchema } from '@stellarpulse/shared';
+import { Network, StellarAccountSchema, StellarTransactionHashSchema } from '@stellarpulse/shared';
 import { AppError, ExternalServiceError } from '@stellarpulse/shared';
 import { sleep } from '@stellarpulse/shared';
 
@@ -24,7 +24,7 @@ export interface AccountTransactionsParams {
 }
 
 export class HorizonClient {
-  private server: Server;
+  private server: Horizon.Server;
   private config: StellarNetworkConfig;
   private network: Network;
 
@@ -68,7 +68,7 @@ export class HorizonClient {
     nextCursor?: string;
   }> {
     try {
-      let builder: CallBuilder<Horizon.ServerApi.TransactionRecord> = this.server.transactions()
+      let builder = this.server.transactions()
         .forAccount(params.account)
         .order(params.order ?? 'asc')
         .limit(params.limit ?? 200);
@@ -122,7 +122,7 @@ export class HorizonClient {
     try {
       StellarAccountSchema.parse(params.account);
 
-      let builder: CallBuilder<Horizon.ServerApi.OperationRecord> = this.server.operations()
+      let builder = this.server.operations()
         .forAccount(params.account)
         .order(params.order ?? 'asc')
         .limit(params.limit ?? 200);
@@ -152,7 +152,7 @@ export class HorizonClient {
     try {
       StellarAccountSchema.parse(params.account);
 
-      let builder: CallBuilder<Horizon.ServerApi.PaymentOperationRecord> = this.server.payments()
+      let builder = this.server.payments()
         .forAccount(params.account)
         .order(params.order ?? 'asc')
         .limit(params.limit ?? 200);

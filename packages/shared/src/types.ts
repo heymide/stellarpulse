@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const NetworkSchema = z.enum(['TESTNET', 'MAINNET', 'FUTURENET']);
+export const Network = NetworkSchema.enum;
 export type Network = z.infer<typeof NetworkSchema>;
 
 export const EventTypeSchema = z.enum([
@@ -11,6 +12,7 @@ export const EventTypeSchema = z.enum([
   'SOROBAN_CONTRACT_EVENT',
   'SOROBAN_CONTRACT_INVOCATION',
 ]);
+export const EventType = EventTypeSchema.enum;
 export type EventType = z.infer<typeof EventTypeSchema>;
 
 export const EventStatusSchema = z.enum([
@@ -20,6 +22,7 @@ export const EventStatusSchema = z.enum([
   'FAILED',
   'FINALIZED',
 ]);
+export const EventStatus = EventStatusSchema.enum;
 export type EventStatus = z.infer<typeof EventStatusSchema>;
 
 export const DeliveryStatusSchema = z.enum([
@@ -28,6 +31,7 @@ export const DeliveryStatusSchema = z.enum([
   'FAILED',
   'DEAD_LETTER',
 ]);
+export const DeliveryStatus = DeliveryStatusSchema.enum;
 export type DeliveryStatus = z.infer<typeof DeliveryStatusSchema>;
 
 export const AttemptStatusSchema = z.enum([
@@ -36,9 +40,11 @@ export const AttemptStatusSchema = z.enum([
   'TIMEOUT',
   'ERROR',
 ]);
+export const AttemptStatus = AttemptStatusSchema.enum;
 export type AttemptStatus = z.infer<typeof AttemptStatusSchema>;
 
 export const EnvironmentSchema = z.enum(['DEVELOPMENT', 'PRODUCTION']);
+export const Environment = EnvironmentSchema.enum;
 export type Environment = z.infer<typeof EnvironmentSchema>;
 
 export const WorkerTypeSchema = z.enum([
@@ -48,6 +54,7 @@ export const WorkerTypeSchema = z.enum([
   'WEBHOOK_DELIVERY',
   'RETRY_PROCESSOR',
 ]);
+export const WorkerType = WorkerTypeSchema.enum;
 export type WorkerType = z.infer<typeof WorkerTypeSchema>;
 
 export const WorkerStatusEnumSchema = z.enum([
@@ -57,6 +64,7 @@ export const WorkerStatusEnumSchema = z.enum([
   'ERROR',
   'STOPPED',
 ]);
+export const WorkerStatusEnum = WorkerStatusEnumSchema.enum;
 export type WorkerStatusEnum = z.infer<typeof WorkerStatusEnumSchema>;
 
 export const SubscriptionFiltersSchema = z.object({
@@ -124,6 +132,23 @@ export const WebhookPayloadSchema = z.object({
   data: z.record(z.unknown()),
 });
 export type WebhookPayload = z.infer<typeof WebhookPayloadSchema>;
+
+export interface IndexedEventData {
+  eventId: string;
+  network: Network;
+  eventType: EventType;
+  ledgerSequence: bigint;
+  transactionHash?: string | null;
+  sourceAccount?: string | null;
+  assetCode?: string | null;
+  assetIssuer?: string | null;
+  contractId?: string | null;
+  eventTopic?: string | null;
+  eventData: Record<string, unknown>;
+  status: EventStatus;
+  rawData?: Record<string, unknown>;
+  createdAt: Date;
+}
 
 export const PaginationSchema = z.object({
   page: z.coerce.number().int().positive().default(1),

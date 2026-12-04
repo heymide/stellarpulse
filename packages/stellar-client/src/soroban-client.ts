@@ -1,6 +1,13 @@
-import { rpc, xdr, SorobanRpc, ContractEvent, TransactionMeta } from '@stellar/stellar-sdk';
+import {
+  Address,
+  Contract,
+  FeeBumpTransaction,
+  Transaction,
+  rpc,
+  xdr,
+} from '@stellar/stellar-sdk';
 import { getNetworkConfig, StellarNetworkConfig } from './config';
-import { Network, EventType } from '@stellarpulse/shared';
+import { Network } from '@stellarpulse/shared';
 import { AppError, ExternalServiceError, StellarContractIdSchema } from '@stellarpulse/shared';
 import { sleep } from '@stellarpulse/shared';
 
@@ -12,24 +19,22 @@ export interface SorobanClientOptions {
 
 export interface ContractEventFilter {
   contractId?: string;
-  topics?: xdr.ScVal[];
+  topics?: string[][];
   startLedger?: number;
-  endLedger?: number;
 }
 
 export interface GetEventsOptions {
   contractId: string;
   filter?: {
-    topics?: xdr.ScVal[];
+    topics?: string[][];
   };
   startLedger: number;
-  endLedger?: number;
   limit?: number;
 }
 
 export interface TransactionWithEvents {
-  transaction: SorobanRpc.Api.GetTransactionResponse;
-  events: ContractEvent[];
+  transaction: rpc.Api.GetTransactionResponse;
+  events: rpc.Api.EventResponse[];
 }
 
 export class SorobanClient {
@@ -65,7 +70,7 @@ export class SorobanClient {
     }
   }
 
-  async getLedgerEntries(keys: xdr.LedgerKey[]): Promise<SorobanRpc.Api.GetLedgerEntriesResponse> {
+  async getLedgerEntries(keys: xdr.LedgerKey[]): Promise<rpc.Api.GetLedgerEntriesResponse> {
     try {
       return await this.rpc.getLedgerEntries(...keys);
     } catch (error) {
@@ -73,28 +78,32 @@ export class SorobanClient {
     }
   }
 
-  async getEvents(options: GetEventsOptions): Promise<SorobanRpc.Api.GetEventsResponse> {
+  async getEvents(options: GetEventsOptions): Promise<rpc.Api.GetEventsResponse> {
     try {
       StellarContractIdSchema.parse(options.contractId);
 
-      const filters: SorobanRpc.Api.EventFilter[] = [];
-      if (options.filter?.topics) {
-        filters.push({ topics: options.filter.topics });
-      }
+      const filter: rpc.Api.EventFilter = {
+        type: rpc.Api.EventType.CONTRACT,
+        contractIds: [options.contractId],
+        ...(options.filter?.topics ? { topics: options.filter.topics } : {}),
+      };
 
       return await this.rpc.getEvents({
         startLedger: options.startLedger,
-        endLedger: options.endLedger ?? await this.getLatestLedger(),
-        filters: filters.length > 0 ? filters : undefined,
+        filters: [filter],
         limit: options.limit ?? 1000,
       });
     } catch (error) {
       if (error instanceof AppError) throw error;
-      throw new ExternalServiceError('Soroban RPC', `Failed to fetch events for contract ${options.contractId}`, error as Error);
+      throw new ExternalServiceError(
+        'Soroban RPC',
+        `Failed to fetch events for contract ${options.contractId}`,
+        error as Error
+      );
     }
   }
 
-  async getTransaction(txHash: string): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  async getTransaction(txHash: string): Promise<rpc.Api.GetTransactionResponse> {
     try {
       return await this.rpc.getTransaction(txHash);
     } catch (error) {
@@ -108,31 +117,39 @@ export class SorobanClient {
     return { transaction, events };
   }
 
-  extractEventsFromTransaction(tx: SorobanRpc.Api.GetTransactionResponse): ContractEvent[] {
-    if (!tx.resultMetaXdr) return [];
+  extractEventsFromTransaction(tx: rpc.Api.GetTransactionResponse): rpc.Api.EventResponse[] {
+    if (tx.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
+      return [];
+    }
 
     try {
-      const meta = TransactionMeta.fromXDR(tx.resultMetaXdr, 'base64');
-      const events: ContractEvent[] = [];
+      const events: rpc.Api.EventResponse[] = [];
+      const v3Meta = tx.resultMetaXdr.v3();
+      const sorobanMeta = v3Meta.sorobanMeta();
 
-      if (meta.v3()) {
-        const v3Meta = meta.v3();
-        const sorobanMeta = v3Meta.sorobanMeta();
-        if (sorobanMeta) {
-          const eventsList = sorobanMeta.events();
-          for (const event of eventsList) {
-            events.push({
-              contractId: event.contractId.toString(),
-              type: 'contract',
-              topic: event.topic,
-              value: event.value,
-              inSuccessfulContractCall: true,
-              ledger: tx.ledger ?? 0,
-              txHash: tx.hash,
-            });
-          }
-        }
+      if (!sorobanMeta) {
+        return events;
       }
+
+      sorobanMeta.events().forEach((event, index) => {
+        const body = event.body().v0();
+        const contractAddress = event.contractId();
+
+        events.push({
+          id: `${tx.hash}:${index}`,
+          type: rpc.Api.EventType.CONTRACT,
+          ledger: tx.ledger,
+          ledgerClosedAt: new Date(tx.createdAt * 1000).toISOString(),
+          pagingToken: `${tx.ledger}:${index}`,
+          inSuccessfulContractCall: tx.status === rpc.Api.GetTransactionStatus.SUCCESS,
+          txHash: tx.hash,
+          ...(contractAddress
+            ? { contractId: new Contract(Address.fromScAddress(contractAddress).toString()) }
+            : {}),
+          topic: body.topics(),
+          value: body.data(),
+        });
+      });
 
       return events;
     } catch (error) {
@@ -142,19 +159,18 @@ export class SorobanClient {
   }
 
   async simulateTransaction(
-    transaction: xdr.Transaction,
-    opts?: { restorePreamble?: number }
-  ): Promise<SorobanRpc.Api.SimulateTransactionResponse> {
+    transaction: Transaction | FeeBumpTransaction
+  ): Promise<rpc.Api.SimulateTransactionResponse> {
     try {
-      return await this.rpc.simulateTransaction(transaction, opts);
+      return await this.rpc.simulateTransaction(transaction);
     } catch (error) {
       throw new ExternalServiceError('Soroban RPC', 'Failed to simulate transaction', error as Error);
     }
   }
 
   async sendTransaction(
-    transaction: xdr.Transaction
-  ): Promise<SorobanRpc.Api.SendTransactionResponse> {
+    transaction: Transaction | FeeBumpTransaction
+  ): Promise<rpc.Api.SendTransactionResponse> {
     try {
       return await this.rpc.sendTransaction(transaction);
     } catch (error) {
@@ -165,13 +181,13 @@ export class SorobanClient {
   async waitForTransaction(
     txHash: string,
     options?: { maxAttempts?: number; intervalMs?: number }
-  ): Promise<SorobanRpc.Api.GetTransactionResponse> {
+  ): Promise<rpc.Api.GetTransactionResponse> {
     const maxAttempts = options?.maxAttempts ?? 60;
     const intervalMs = options?.intervalMs ?? 2000;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const tx = await this.getTransaction(txHash);
-      if (tx.status !== 'NOT_FOUND') {
+      if (tx.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) {
         return tx;
       }
       await sleep(intervalMs);
@@ -180,7 +196,7 @@ export class SorobanClient {
     throw new ExternalServiceError('Soroban RPC', `Timeout waiting for transaction ${txHash}`);
   }
 
-  async getHealthCheck(): Promise<SorobanRpc.Api.GetHealthResponse> {
+  async getHealthCheck(): Promise<rpc.Api.GetHealthResponse> {
     try {
       return await this.rpc.getHealth();
     } catch (error) {
@@ -190,7 +206,8 @@ export class SorobanClient {
 
   async getNetworkPassphrase(): Promise<string> {
     try {
-      return await this.rpc.getNetwork();
+      const network = await this.rpc.getNetwork();
+      return network.passphrase;
     } catch (error) {
       throw new ExternalServiceError('Soroban RPC', 'Failed to get network passphrase', error as Error);
     }
@@ -198,24 +215,24 @@ export class SorobanClient {
 
   decodeEventTopic(topic: xdr.ScVal): string | null {
     try {
-      if (topic instanceof xdr.ScVal.scvVec) {
+      const type = topic.switch().name;
+
+      if (type === 'scvVec') {
         const vec = topic.vec();
-        if (vec.length > 0) {
-          const first = vec[0];
-          if (first instanceof xdr.ScVal.scvSymbol) {
-            return first.sym().toString();
-          }
-          if (first instanceof xdr.ScVal.scvString) {
-            return first.str().toString();
-          }
+        if (vec && vec.length > 0) {
+          return this.decodeEventTopic(vec[0]);
         }
+        return null;
       }
-      if (topic instanceof xdr.ScVal.scvSymbol) {
+
+      if (type === 'scvSymbol') {
         return topic.sym().toString();
       }
-      if (topic instanceof xdr.ScVal.scvString) {
+
+      if (type === 'scvString') {
         return topic.str().toString();
       }
+
       return topic.toXDR('base64');
     } catch {
       return null;
@@ -231,59 +248,70 @@ export class SorobanClient {
   }
 
   private scValToJson(val: xdr.ScVal): unknown {
-    switch (val.switch()) {
-      case xdr.ScValType.scvVoid:
+    switch (val.switch().name) {
+      case 'scvVoid':
         return null;
-      case xdr.ScValType.scvBool:
+      case 'scvBool':
         return val.b();
-      case xdr.ScValType.scvU32:
+      case 'scvU32':
         return val.u32();
-      case xdr.ScValType.scvI32:
+      case 'scvI32':
         return val.i32();
-      case xdr.ScValType.scvU64:
+      case 'scvU64':
         return val.u64().toString();
-      case xdr.ScValType.scvI64:
+      case 'scvI64':
         return val.i64().toString();
-      case xdr.ScValType.scvU128:
+      case 'scvU128':
         return val.u128().toString();
-      case xdr.ScValType.scvI128:
+      case 'scvI128':
         return val.i128().toString();
-      case xdr.ScValType.scvU256:
+      case 'scvU256':
         return val.u256().toString();
-      case xdr.ScValType.scvI256:
+      case 'scvI256':
         return val.i256().toString();
-      case xdr.ScValType.scvBytes:
+      case 'scvBytes':
         return val.bytes().toString('base64');
-      case xdr.ScValType.scvString:
+      case 'scvString':
         return val.str().toString();
-      case xdr.ScValType.scvSymbol:
+      case 'scvSymbol':
         return val.sym().toString();
-      case xdr.ScValType.scvVec:
-        return val.vec().map(v => this.scValToJson(v));
-      case xdr.ScValType.scvMap:
+      case 'scvVec': {
+        const vec = val.vec();
+        return vec ? vec.map((item) => this.scValToJson(item)) : [];
+      }
+      case 'scvMap': {
+        const entries = val.map();
         const map: Record<string, unknown> = {};
-        for (const entry of val.map()) {
-          const key = this.scValToJson(entry.key());
-          map[String(key)] = this.scValToJson(entry.val());
+        if (entries) {
+          for (const entry of entries) {
+            const key = this.scValToJson(entry.key());
+            map[String(key)] = this.scValToJson(entry.val());
+          }
         }
         return map;
-      case xdr.ScValType.scvAddress:
+      }
+      case 'scvAddress':
         return val.address().toString();
       default:
         return val.toXDR('base64');
     }
   }
 
-  parseContractEvent(event: ContractEvent): {
+  parseContractEvent(event: rpc.Api.EventResponse): {
     contractId: string;
     topic: string;
     value: unknown;
     ledger: number;
     txHash: string;
   } {
+    const topic = event.topic
+      .map((item) => this.decodeEventTopic(item))
+      .filter((item): item is string => item !== null)
+      .join(':');
+
     return {
-      contractId: event.contractId,
-      topic: this.decodeEventTopic(event.topic),
+      contractId: event.contractId?.contractId() ?? '',
+      topic,
       value: this.decodeEventValue(event.value),
       ledger: event.ledger,
       txHash: event.txHash,

@@ -12,17 +12,7 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "outDir": "./dist",
-    "rootDir": ".",
-    "baseUrl": ".",
-    "paths": {
-      "@stellarpulse/shared": ["packages/shared/src"],
-      "@stellarpulse/config": ["packages/config/src"],
-      "@stellarpulse/stellar-client": ["packages/stellar-client/src"],
-      "@stellarpulse/event-indexer": ["packages/event-indexer/src"],
-      "@stellarpulse/event-processor": ["packages/event-processor/src"],
-      "@stellarpulse/webhook-engine": ["packages/webhook-engine/src"]
-    }
+    "outDir": "./dist"
   },
   "exclude": ["node_modules", "dist", "**/node_modules/**"]
 }
