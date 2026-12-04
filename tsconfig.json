@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "outDir": "./dist",
+    "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "@stellarpulse/shared": ["packages/shared/src"],
+      "@stellarpulse/config": ["packages/config/src"],
+      "@stellarpulse/stellar-client": ["packages/stellar-client/src"],
+      "@stellarpulse/event-indexer": ["packages/event-indexer/src"],
+      "@stellarpulse/event-processor": ["packages/event-processor/src"],
+      "@stellarpulse/webhook-engine": ["packages/webhook-engine/src"]
+    }
+  },
+  "exclude": ["node_modules", "dist", "**/node_modules/**"]
+}

@@ -1,0 +1,52 @@
+name: Security Vulnerability Report
+description: Report a security vulnerability (private disclosure)
+title: "[Security]: "
+labels: ["security"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **⚠️ Do not report security vulnerabilities in public issues.**
+
+        Please email security@stellarpulse.dev instead with:
+        - Description of the vulnerability
+        - Steps to reproduce
+        - Potential impact
+        - Suggested fixes (if any)
+
+        This template is for tracking internally once reported privately.
+  - type: input
+    id: cve
+    attributes:
+      label: CVE ID (if assigned)
+      placeholder: "CVE-2024-XXXXX"
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - Critical
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Vulnerability Description
+      placeholder: Detailed description...
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      placeholder: What could an attacker achieve?
+    validations:
+      required: true
+  - type: textarea
+    id: fix
+    attributes:
+      label: Proposed Fix
+      placeholder: How should this be fixed?

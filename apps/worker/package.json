@@ -1,0 +1,28 @@
+{
+  "name": "@stellarpulse/worker",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@stellarpulse/shared": "*",
+    "@stellarpulse/config": "*",
+    "@stellarpulse/stellar-client": "*",
+    "@stellarpulse/event-indexer": "*",
+    "@stellarpulse/event-processor": "*",
+    "@stellarpulse/webhook-engine": "*",
+    "@prisma/client": "^5.9.1",
+    "bullmq": "^5.7.0",
+    "ioredis": "^5.3.2",
+    "dotenv": "^16.3.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "tsx": "^4.7.0"
+  }
+}

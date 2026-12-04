@@ -1,0 +1,275 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  applications  Application[]
+  subscriptions Subscription[]
+  @@index([email])
+}
+
+model Application {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  environment Environment @default(DEVELOPMENT)
+  apiKeys      ApiKey[]
+  subscriptions Subscription[]
+  usageRecords UsageRecord[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  @@index([userId])
+  @@index([environment])
+}
+
+enum Environment {
+  DEVELOPMENT
+  PRODUCTION
+}
+
+model ApiKey {
+  id            String    @id @default(cuid())
+  name          String
+  keyHash       String    @unique
+  keyPrefix     String
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  @@index([applicationId])
+  @@index([keyHash])
+}
+
+model Subscription {
+  id            String             @id @default(cuid())
+  name          String
+  description   String?
+  applicationId String
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  network       Network            @default(TESTNET)
+  eventType     EventType
+  filters       Json
+  webhookUrl    String
+  webhookSecret String?
+  isActive      Boolean            @default(true)
+  retryPolicy   Json?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  deliveries    WebhookDelivery[]
+  events        SubscriptionEvent[]
+  @@index([applicationId])
+  @@index([userId])
+  @@index([network, eventType])
+  @@index([isActive])
+}
+
+enum Network {
+  TESTNET
+  MAINNET
+  FUTURENET
+}
+
+enum EventType {
+  ACCOUNT_ACTIVITY
+  XLM_PAYMENT
+  ASSET_TRANSFER
+  TRANSACTION_STATUS
+  SOROBAN_CONTRACT_EVENT
+  SOROBAN_CONTRACT_INVOCATION
+}
+
+model IndexedEvent {
+  id              String    @id @default(cuid())
+  eventId         String    @unique
+  network         Network
+  eventType       EventType
+  ledgerSequence  BigInt
+  transactionHash String?
+  sourceAccount   String?
+  assetCode       String?
+  assetIssuer     String?
+  contractId      String?
+  eventTopic      String?
+  eventData       Json
+  status          EventStatus
+  rawData         Json
+  createdAt       DateTime  @default(now())
+  subscriptionEvents SubscriptionEvent[]
+  deliveries      WebhookDelivery[]
+  @@index([network, ledgerSequence])
+  @@index([transactionHash])
+  @@index([sourceAccount])
+  @@index([assetCode, assetIssuer])
+  @@index([contractId])
+  @@index([eventType, status])
+  @@index([createdAt])
+}
+
+enum EventStatus {
+  OBSERVED
+  INCLUDED
+  SUCCESS
+  FAILED
+  FINALIZED
+}
+
+model SubscriptionEvent {
+  id             String       @id @default(cuid())
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  eventId        String
+  event          IndexedEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  matchedAt      DateTime     @default(now())
+  @@unique([subscriptionId, eventId])
+  @@index([subscriptionId])
+  @@index([eventId])
+}
+
+model LedgerCheckpoint {
+  id             String   @id @default(cuid())
+  network        Network  @unique
+  cursor         String
+  ledgerSequence BigInt
+  source         String
+  updatedAt      DateTime @updatedAt
+}
+
+model WebhookDelivery {
+  id              String           @id @default(cuid())
+  subscriptionId  String
+  subscription    Subscription     @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  eventId         String
+  event           IndexedEvent     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  deliveryId      String           @unique
+  url             String
+  payload         Json
+  signature       String?
+  status          DeliveryStatus   @default(PENDING)
+  attempts        Int              @default(0)
+  maxAttempts     Int              @default(5)
+  nextRetryAt     DateTime?
+  lastAttemptAt   DateTime?
+  completedAt     DateTime?
+  errorMessage    String?
+  responseCode    Int?
+  responseBody    String?
+  attempts_log    WebhookAttempt[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  @@index([subscriptionId])
+  @@index([eventId])
+  @@index([status])
+  @@index([nextRetryAt])
+  @@index([deliveryId])
+}
+
+enum DeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  DEAD_LETTER
+}
+
+model WebhookAttempt {
+  id               String           @id @default(cuid())
+  deliveryId       String
+  delivery         WebhookDelivery  @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  attemptNumber    Int
+  status           AttemptStatus
+  responseCode     Int?
+  responseBody     String?
+  errorMessage     String?
+  requestHeaders   Json?
+  responseHeaders  Json?
+  durationMs       Int?
+  createdAt        DateTime         @default(now())
+  @@index([deliveryId])
+  @@index([attemptNumber])
+}
+
+enum AttemptStatus {
+  SUCCESS
+  FAILED
+  TIMEOUT
+  ERROR
+}
+
+model WorkerStatus {
+  id            String   @id @default(cuid())
+  workerType    WorkerType @unique
+  status        WorkerStatusEnum @default(IDLE)
+  lastHeartbeat DateTime?
+  currentLedger BigInt?
+  processedCount Int     @default(0)
+  errorCount    Int      @default(0)
+  lastError     String?
+  metadata      Json?
+  updatedAt     DateTime @updatedAt
+}
+
+enum WorkerType {
+  INDEXER_HORIZON
+  INDEXER_SOROBAN_RPC
+  EVENT_PROCESSOR
+  WEBHOOK_DELIVERY
+  RETRY_PROCESSOR
+}
+
+enum WorkerStatusEnum {
+  IDLE
+  RUNNING
+  PAUSED
+  ERROR
+  STOPPED
+}
+
+model UsageRecord {
+  id             String   @id @default(cuid())
+  applicationId  String
+  application    Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  date           DateTime @db.Date
+  eventCount     Int      @default(0)
+  deliveryCount  Int      @default(0)
+  successCount   Int      @default(0)
+  failureCount   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([applicationId, date])
+  @@index([applicationId])
+  @@index([date])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  applicationId String?
+  action       String
+  resource     String
+  resourceId   String?
+  metadata     Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+  @@index([userId])
+  @@index([applicationId])
+  @@index([action])
+  @@index([createdAt])
+}
